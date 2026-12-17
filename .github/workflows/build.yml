@@ -19,7 +19,9 @@ jobs:
     name: Testes (Linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Baixar código (compatível com SHA-256)
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}.git" .
       - name: Versão do Rust
         run: rustc --version && cargo --version
       - name: Testes
@@ -31,7 +33,10 @@ jobs:
     name: Windows ARM64
     runs-on: windows-11-arm
     steps:
-      - uses: actions/checkout@v4
+      - name: Baixar código (compatível com SHA-256)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}.git" .
       - name: Versão do Rust
         run: rustc --version && cargo --version
       - name: Alvo ARM64
@@ -63,7 +68,10 @@ jobs:
     name: Windows x64
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Baixar código (compatível com SHA-256)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}.git" .
       - name: Versão do Rust
         run: rustc --version && cargo --version
       - name: Alvo x64
