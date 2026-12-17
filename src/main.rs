@@ -84,15 +84,38 @@ fn ler_opcoes(args: impl Iterator<Item = String>, env: impl Fn(&str) -> Option<S
     Ok(op)
 }
 
+#[cfg(windows)]
+fn abrir_navegador(url: &str) {
+    // ShellExecuteW abre a URL direto no navegador padrão (inclusive com "?t=..."),
+    // sem janela preta e sem cair no Explorer em Documentos.
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut core::ffi::c_void,
+            op: *const u16,
+            file: *const u16,
+            params: *const u16,
+            dir: *const u16,
+            show: i32,
+        ) -> isize;
+    }
+    let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (op, alvo) = (w("open"), w(url));
+    unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            alvo.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1, // SW_SHOWNORMAL
+        );
+    }
+}
+
+#[cfg(not(windows))]
 fn abrir_navegador(url: &str) {
     use std::process::{Command, Stdio};
-    #[cfg(windows)]
-    let mut cmd = {
-        // explorer abre a URL no navegador padrão e não deixa janela preta.
-        let mut c = Command::new("explorer");
-        c.arg(url);
-        c
-    };
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = Command::new("open");
@@ -184,8 +207,11 @@ fn base64(bytes: &[u8]) -> String {
 
 /// Script do PowerShell que cria o atalho na Área de Trabalho com o WScript.Shell
 /// (vem com o Windows; nada para instalar). Textos entre aspas simples, com ' dobrado.
+#[cfg(windows)]
+const ICONE_ICO: &[u8] = include_bytes!("../web/icone.ico");
+
 #[cfg_attr(not(windows), allow(dead_code))]
-fn script_atalho(exe: &str, pasta_exe: &str) -> String {
+fn script_atalho(exe: &str, pasta_exe: &str, icone: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
     format!(
         "$ErrorActionPreference='Stop'; \
@@ -196,7 +222,7 @@ fn script_atalho(exe: &str, pasta_exe: &str) -> String {
         nome = q(&format!("{}.lnk", NOME_ATALHO)),
         exe = q(exe),
         pasta = q(pasta_exe),
-        icone = q(&format!("{},0", exe)),
+        icone = q(icone),
     )
 }
 
@@ -215,12 +241,22 @@ fn criar_atalho_uma_vez(armazem: &std::sync::Mutex<Armazem>, pasta: &Path) {
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let marca = pasta.join("atalho-criado.txt");
-    if marca.exists() {
+    let arq_icone = pasta.join("icone.ico");
+    let icone_novo = !arq_icone.exists();
+    if icone_novo {
+        let _ = std::fs::write(&arq_icone, ICONE_ICO);
+    }
+    if marca.exists() && !icone_novo {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
     let pasta_exe = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let script = script_atalho(&exe.display().to_string(), &pasta_exe);
+    let icone_loc = if arq_icone.exists() {
+        format!("{},0", arq_icone.display())
+    } else {
+        format!("{},0", exe.display())
+    };
+    let script = script_atalho(&exe.display().to_string(), &pasta_exe, &icone_loc);
     let r = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"])
         .arg(comando_codificado(&script))
@@ -413,7 +449,7 @@ mod tests {
 
     #[test]
     fn script_do_atalho_escapa_aspas() {
-        let s = script_atalho(r"C:\Users\O'Neil\Sorteio Honesto\sorteio-honesto.exe", r"C:\Users\O'Neil\Sorteio Honesto");
+        let s = script_atalho(r"C:\Users\O'Neil\Sorteio Honesto\sorteio-honesto.exe", r"C:\Users\O'Neil\Sorteio Honesto", r"C:\Users\O'Neil\AppData\Roaming\SorteioHonesto\icone.ico,0");
         assert!(s.contains(r"$s.TargetPath='C:\Users\O''Neil\Sorteio Honesto\sorteio-honesto.exe'"));
         assert!(s.contains(r"$s.WorkingDirectory='C:\Users\O''Neil\Sorteio Honesto'"));
         assert!(s.contains("'Sorteio Honesto.lnk'"));
