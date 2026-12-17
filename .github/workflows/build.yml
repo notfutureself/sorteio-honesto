@@ -1,0 +1,60 @@
+# Compila o Sorteio Honesto para Windows ARM64 e roda os testes no Linux.
+# Só roda quando alguém pede (workflow_dispatch) ou quando uma tag de versão é enviada.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  testes-linux:
+    name: Testes (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versão do Rust
+        run: rustc --version && cargo --version
+      - name: Testes
+        run: cargo test --locked
+      - name: Build release
+        run: cargo build --release --locked
+
+  windows-arm64:
+    name: Windows ARM64
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versão do Rust
+        run: rustc --version && cargo --version
+      - name: Alvo ARM64
+        run: rustup target add aarch64-pc-windows-msvc
+      - name: Testes
+        run: cargo test --locked
+      - name: Build release (CRT estático)
+        shell: pwsh
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc
+      - name: Empacotar
+        shell: pwsh
+        run: |
+          $saida = "sorteio-honesto-windows-arm64"
+          New-Item -ItemType Directory -Force -Path $saida | Out-Null
+          Copy-Item "target/aarch64-pc-windows-msvc/release/sorteio-honesto.exe" $saida
+          Copy-Item README.md, LICENSE $saida
+          Compress-Archive -Path "$saida/*" -DestinationPath "$saida.zip" -Force
+          Get-FileHash "$saida/sorteio-honesto.exe" -Algorithm SHA256 | Format-List
+          (Get-Item "$saida/sorteio-honesto.exe").Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sorteio-honesto-windows-arm64
+          path: sorteio-honesto-windows-arm64.zip
+          if-no-files-found: error
