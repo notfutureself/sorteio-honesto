@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Sorteio Honesto</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topo" id="topo">
+    <button class="marca" id="btn-inicio" type="button" aria-label="Ir para o início">Sorteio Honesto</button>
+    <nav class="topo-acoes" aria-label="Atalhos">
+      <button class="btn btn-claro" id="btn-desfazer" type="button" hidden>Voltar o que fiz</button>
+      <button class="btn btn-claro" id="btn-historico-topo" type="button">Jogos salvos</button>
+      <button class="btn btn-claro" id="btn-como-topo" type="button">Como funciona</button>
+    </nav>
+  </header>
+
+  <main id="tela" tabindex="-1" aria-live="polite">
+    <p class="carregando">Abrindo…</p>
+  </main>
+
+  <footer class="rodape" id="rodape">
+    <span id="status-salvo" class="status"> </span>
+    <button class="btn-link" id="btn-fechar" type="button">Fechar o programa</button>
+  </footer>
+
+  <div id="aviso-flutuante" class="flutuante" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="dialogo" class="dialogo" aria-labelledby="dialogo-titulo">
+    <h2 id="dialogo-titulo"></h2>
+    <div id="dialogo-corpo"></div>
+    <div id="dialogo-acoes" class="acoes"></div>
+  </dialog>
+
+  <dialog id="fora-do-ar" class="fora-do-ar" aria-labelledby="fora-do-ar-titulo" aria-describedby="fora-do-ar-texto">
+    <div class="fora-do-ar-caixa">
+      <span id="fora-do-ar-icone" class="fora-do-ar-icone" aria-hidden="true"></span>
+      <h2 id="fora-do-ar-titulo">O programa Sorteio Honesto fechou</h2>
+      <div id="fora-do-ar-texto">
+        <p class="fora-do-ar-passo">Para continuar, abra o <strong>Sorteio Honesto</strong> de novo pelo atalho na <strong>Área de Trabalho</strong> (clique duas vezes no ícone).</p>
+        <p>O que você fez está guardado. Quando o programa abrir, esta tela volta sozinha, do jeito que estava.</p>
+      </div>
+      <p class="fora-do-ar-procurando" role="status">Esperando o programa abrir…</p>
+    </div>
+  </dialog>
+
+  <section id="impressao" class="impressao" aria-hidden="true"></section>
+  <noscript><p>Este programa precisa do JavaScript do navegador ligado.</p></noscript>
+</body>
+</html>
