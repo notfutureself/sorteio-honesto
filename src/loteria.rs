@@ -320,6 +320,17 @@ fn normalizar(nums: &[u8], m: &Modalidade, onde: &str) -> Result<Vec<u8>, String
     Ok(s.into_iter().collect())
 }
 
+/// Os mesmos números, sem repetição, na ordem em que foram passados (a ordem em que a pessoa marcou).
+fn na_ordem(nums: &[u8]) -> Vec<u8> {
+    let mut v: Vec<u8> = Vec::new();
+    for &n in nums {
+        if !v.contains(&n) {
+            v.push(n);
+        }
+    }
+    v
+}
+
 fn chave(j: &[u8]) -> Vec<u8> {
     let mut v = j.to_vec();
     v.sort_unstable();
@@ -380,7 +391,8 @@ pub fn gerar(p: &Pedido, rng: &mut impl Fonte) -> io::Result<Result<Resultado, S
         if !pessoa.incluir_inteiro {
             continue;
         }
-        let nums = normalizar(&pessoa.numeros, m, "pessoa").unwrap_or_default();
+        // confere a faixa, mas mantém a ordem em que a pessoa marcou os números
+        let nums = if normalizar(&pessoa.numeros, m, "pessoa").is_ok() { na_ordem(&pessoa.numeros) } else { Vec::new() };
         let nome = if pessoa.nome.trim().is_empty() { "Sem nome".to_string() } else { pessoa.nome.trim().to_string() };
         if nums.len() != k {
             avisos.push(format!(

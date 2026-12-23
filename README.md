@@ -59,6 +59,16 @@ em `http://127.0.0.1:<porta>`. Não aparece janela preta no Windows (as mensagen
 - **Importar jogo de um arquivo .txt**: na tela inicial ou em *Jogos salvos*. Lê o arquivo que o programa salva
   (um jogo por linha), aceita vírgulas, hífens, numeração e cabeçalhos, mostra o resumo antes de guardar e
   aponta as linhas que não conseguiu ler. O jogo importado entra em *Jogos em andamento*.
+- **Ordem crescente**: na tela dos jogos, a chave **I/O** mostra os números de cada jogo do menor para o maior.
+  Desligada, volta a mostrar a ordem em que os números foram marcados.
+- **Acessibilidade**: no alto da tela, escolhe o tamanho **normal (100%)**, que é o padrão, ou **ampliado (200%)**.
+  A escolha fica guardada no navegador.
+- **Jogos salvos**: cada cartão tem **Mudar o nome** e **Apagar**. Para apagar, a confirmação pode ser
+  deslizando o botão até o fim da barra ou escrevendo APAGAR e tocando em OK.
+- **Arquivo .txt**: o arquivo salvo leva o nome do jogo salvo. Ao importar, o nome do arquivo vira o nome do jogo.
+  Quando um jogo é o jogo inteiro de uma pessoa, o nome dela vai no fim da linha, entre parênteses, por exemplo
+  `07 14 23 38 49 56 (Duda)`, e volta ao importar. Listas só com números continuam funcionando.
+  O botão **Copiar** continua copiando só os números, para colar no site.
 
 Opções de linha de comando:
 
@@ -91,7 +101,8 @@ arquivo pela metade. Para levar os dados para outro computador, copie essa pasta
 
 Os salvamentos automáticos guardam os últimos 50, o mais novo de cada dia dos últimos 30 dias e o mais novo
 de cada jogo (assim nenhum jogo some da lista).
-O que foi "Salvo por você" nunca é apagado pelo programa.
+O que foi "Salvo por você" nunca é apagado pelo programa sozinho; só sai se a pessoa apagar o jogo salvo
+e confirmar.
 
 ## Windows: SmartScreen e Smart App Control
 
@@ -104,6 +115,18 @@ O `.exe` não é assinado digitalmente.
   Confira em **Segurança do Windows → Controle de aplicativos e navegador → Smart App Control**.
   Se estiver ligado, a decisão de desligar é de quem usa o computador; vale conferir a versão do Windows antes.
 - Não precisa do "Visual C++ Redistributable": o programa é compilado com a biblioteca C estática.
+
+## macOS e Linux
+
+Descompacte o arquivo e abra o programa:
+
+- **macOS**: clique duas vezes em **Abrir Sorteio Honesto.command**. Na primeira vez, se o macOS disser que o
+  arquivo veio da internet ou é de um desenvolvedor não identificado, clique com o botão direito no arquivo,
+  escolha **Abrir** e confirme. Outra forma: **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**.
+- **Linux**: abra o **Abrir Sorteio Honesto.sh** (dois cliques, ou `sh "Abrir Sorteio Honesto.sh"` no terminal).
+  Se não abrir, dê permissão de execução: `chmod +x sorteio-honesto "Abrir Sorteio Honesto.sh"`.
+
+Os dois abrem a tela no navegador padrão, igual ao Windows.
 
 ## Compilar
 

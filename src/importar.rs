@@ -15,12 +15,59 @@ pub struct LinhaRuim {
 #[derive(Debug, Default)]
 pub struct Leitura {
     pub jogos: Vec<(usize, Vec<u8>)>,
+    /// Nome da pessoa de cada jogo (paralelo a `jogos`), quando a linha diz "(Ana)".
+    pub origens: Vec<Option<String>>,
     pub ruins: Vec<LinhaRuim>,
     pub ignoradas: Vec<usize>,
 }
 
 fn ruim(l: &mut Leitura, n: usize, texto: &str, motivo: String) {
     l.ruins.push(LinhaRuim { linha: n, texto: texto.chars().take(80).collect(), motivo });
+}
+
+/// Tira os trechos entre parênteses ou colchetes. Se um deles for só um nome (tem letras e
+/// nenhum número), devolve esse nome como a pessoa do jogo.
+fn sem_parenteses(linha: &str) -> (String, Option<String>) {
+    let mut fora = String::new();
+    let mut dentro = 0;
+    let mut atual = String::new();
+    let mut nome: Option<String> = None;
+    for c in linha.chars() {
+        match c {
+            '(' | '[' => {
+                dentro += 1;
+                if dentro == 1 {
+                    atual.clear();
+                } else {
+                    atual.push(c);
+                }
+            }
+            ')' | ']' if dentro > 0 => {
+                dentro -= 1;
+                if dentro == 0 && nome.is_none() {
+                    let t = atual.trim();
+                    let letras = t.chars().any(|c| c.is_alphabetic());
+                    let digitos = t.chars().any(|c| c.is_ascii_digit());
+                    if letras && !digitos {
+                        let limpo: String = t.chars().filter(|c| !c.is_control()).take(40).collect();
+                        nome = Some(limpo.trim().to_string());
+                    }
+                }
+            }
+            _ if dentro == 0 => fora.push(c),
+            _ => atual.push(c),
+        }
+    }
+    if nome.as_deref() == Some("") {
+        nome = None;
+    }
+    (fora, nome)
+}
+
+fn ordenado(g: &[u8]) -> Vec<u8> {
+    let mut v = g.to_vec();
+    v.sort_unstable();
+    v
 }
 
 fn texto_jogo(g: &[u8]) -> String {
@@ -44,20 +91,9 @@ pub fn ler(texto: &str) -> Leitura {
             l.ignoradas.push(n);
             continue;
         }
-        // tira "(jogo de ...)" e parecidos
-        let mut sem_parenteses = String::new();
-        let mut dentro = 0;
-        for c in linha.chars() {
-            match c {
-                '(' | '[' => dentro += 1,
-                ')' | ']' if dentro > 0 => {
-                    dentro -= 1;
-                }
-                _ if dentro == 0 => sem_parenteses.push(c),
-                _ => {}
-            }
-        }
-        let mut s = sem_parenteses.trim().to_string();
+        // tira "(Ana)" e parecidos, guardando o nome da pessoa quando houver
+        let (fora, origem) = sem_parenteses(linha);
+        let mut s = fora.trim().to_string();
         // numeração no começo: "1." "1)" "12 -" seguido de espaço
         let digitos = s.chars().take_while(|c| c.is_ascii_digit()).count();
         if digitos > 0 && digitos <= 3 {
@@ -96,13 +132,14 @@ pub fn ler(texto: &str) -> Leitura {
             ruim(&mut l, n, linha, format!("tem {} {}; um jogo tem de 5 a 20", nums.len(), if nums.len() == 1 { "número" } else { "números" }));
             continue;
         }
-        nums.sort();
-        let repetido = l.jogos.iter().find(|(_, g)| *g == nums).map(|(j, _)| *j);
+        // a ordem dos números na linha é mantida (é a ordem em que foram marcados)
+        let repetido = l.jogos.iter().find(|(_, g)| ordenado(g) == ordenado(&nums)).map(|(j, _)| *j);
         if let Some(j) = repetido {
             ruim(&mut l, n, linha, format!("é igual ao jogo da linha {}", j));
             continue;
         }
         l.jogos.push((n, nums));
+        l.origens.push(origem);
     }
     l
 }
@@ -146,13 +183,15 @@ pub fn loteria_provavel(jogos: &[(usize, Vec<u8>)], possiveis: &[&'static str]) 
 pub fn conferir(l: &mut Leitura, id: &str) {
     let Some(m) = modalidade(id) else { return };
     let jogos = std::mem::take(&mut l.jogos);
-    for (n, g) in jogos {
+    let origens = std::mem::take(&mut l.origens);
+    for (i, (n, g)) in jogos.into_iter().enumerate() {
         if let Some(&x) = g.iter().find(|&&x| x > m.volante) {
             ruim(l, n, &texto_jogo(&g), format!("o número {} não existe na {} (vai de 1 a {})", x, m.nome, m.volante));
         } else if g.len() < m.base as usize || g.len() > m.maximo as usize {
             ruim(l, n, &texto_jogo(&g), format!("tem {} números; na {} cada jogo tem de {} a {}", g.len(), m.nome, m.base, m.maximo));
         } else {
             l.jogos.push((n, g));
+            l.origens.push(origens.get(i).cloned().flatten());
         }
     }
     l.ruins.sort_by_key(|r| r.linha);
@@ -228,5 +267,36 @@ mod tests {
         let p = loterias_possiveis(&l.jogos);
         assert!(p.contains(&"mega") && p.contains(&"lotofacil"), "{:?}", p);
     }
-}
 
+    #[test]
+    fn nome_da_pessoa_entre_parenteses_e_ordem_da_linha_sao_mantidos() {
+        let t = "Mega: bolão de exemplo\r\n\r\n19 28 32 34 43 58 (Ana)\r\n03 08 16 24 27 28 (Bia)\r\n07 14 23 38 49 56 (Duda)\r\n60 01 02 03 04 05\r\n";
+        let l = ler(t);
+        assert_eq!(l.jogos.len(), 4, "{:?}", l.ruins);
+        assert_eq!(l.jogos[0].1, vec![19, 28, 32, 34, 43, 58]);
+        assert_eq!(l.jogos[3].1, vec![60, 1, 2, 3, 4, 5], "a ordem da linha é mantida");
+        assert_eq!(l.origens, vec![Some("Ana".into()), Some("Bia".into()), Some("Duda".into()), None]);
+    }
+
+    #[test]
+    fn mesmo_jogo_em_outra_ordem_continua_repetido() {
+        let l = ler("06 15 22 33 37 52\n52 37 33 22 15 06 (Ana)\n");
+        assert_eq!(l.jogos.len(), 1);
+        assert_eq!(l.ruins.len(), 1);
+    }
+
+    #[test]
+    fn parenteses_com_numeros_nao_viram_nome() {
+        let l = ler("06 15 22 33 37 52 (6 números)\n");
+        assert_eq!(l.jogos.len(), 1, "{:?}", l.ruins);
+        assert_eq!(l.origens, vec![None]);
+    }
+
+    #[test]
+    fn conferir_loteria_mantem_os_nomes_alinhados() {
+        let mut l = ler("01 02 03 04 05 06 (Ana)\n01 02 03 04 05 (Bia)\n06 05 04 03 02 10 (Duda)\n");
+        conferir(&mut l, "mega");
+        assert_eq!(l.jogos.len(), 2);
+        assert_eq!(l.origens, vec![Some("Ana".into()), Some("Duda".into())]);
+    }
+}

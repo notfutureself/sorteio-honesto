@@ -61,6 +61,7 @@
     alerta: ["M12 3L2 20h20z", "M12 10v4", "d12 17"],
     casa: ["M3 11l9-8 9 8", "M5 10v10h14V10", "M10 20v-6h4v6"],
     seta: ["M6 9l6 6 6-6"],
+    lupa: ["c10.5 10.5 6.5", "M15.5 15.5L21 21", "M8 10.5h5", "M10.5 8v5"],
   };
   function icone(nome) {
     const svg = document.createElementNS(SVG, "svg");
@@ -154,6 +155,60 @@
     ]);
   }
 
+  // ---------- acessibilidade: tamanho da tela (zoom) ----------
+  // Padrão: 100% (tamanho comum de computador). "Ampliado": 200%, o tamanho grande das versões anteriores.
+  // A escolha fica guardada neste navegador.
+  const CHAVE_ZOOM = "sorteio-honesto-zoom";
+  let zoomAmpliado = false;
+  try { zoomAmpliado = localStorage.getItem(CHAVE_ZOOM) === "200"; } catch (e) { /* sem localStorage: fica 100% */ }
+
+  function aplicarZoom() {
+    document.documentElement.classList.toggle("zoom-ampliado", zoomAmpliado);
+    const b = $("#btn-zoom-topo");
+    if (b) {
+      b.replaceChildren(...ic("lupa", zoomAmpliado ? "Acessibilidade: ampliado (200%)" : "Acessibilidade: tamanho normal (100%)"));
+      b.setAttribute("aria-label", "Acessibilidade: tamanho da tela. Agora: " + (zoomAmpliado ? "ampliado, 200%" : "normal, 100%") + ". Toque para mudar.");
+    }
+  }
+  function definirZoom(ampliado) {
+    zoomAmpliado = !!ampliado;
+    try { localStorage.setItem(CHAVE_ZOOM, zoomAmpliado ? "200" : "100"); } catch (e) { /* segue sem guardar */ }
+    aplicarZoom();
+  }
+  function abrirAcessibilidade() {
+    const grupo = h("div", { class: "opcoes-zoom", role: "radiogroup", "aria-labelledby": "zoom-pergunta" });
+    const opcao = (ampliado, titulo, desc) => {
+      const marcado = zoomAmpliado === ampliado;
+      return h("button", {
+        class: "btn opcao-zoom" + (marcado ? " escolhida" : ""), type: "button", role: "radio", "aria-checked": String(marcado),
+        id: ampliado ? "zoom-200" : "zoom-100",
+        dataset: { titulo },
+        onclick: () => {
+          definirZoom(ampliado);
+          for (const b of grupo.querySelectorAll(".opcao-zoom")) {
+            const este = b.id === (ampliado ? "zoom-200" : "zoom-100");
+            b.setAttribute("aria-checked", String(este));
+            b.classList.toggle("escolhida", este);
+            const t = b.querySelector(".opcao-zoom-titulo");
+            const rotulo = b.dataset.titulo;
+            t.replaceChildren(...(este ? ic("certo", rotulo) : [rotulo]));
+          }
+          porRecado("zoom", ampliado ? "Tela ampliada (200%)." : "Tela no tamanho normal (100%).");
+          const r = $("#recado-zoom-dialogo");
+          if (r) { r.hidden = false; r.replaceChildren(...ic("certo", ampliado ? "Tela ampliada (200%)." : "Tela no tamanho normal (100%).")); }
+        },
+      }, h("span", { class: "opcao-zoom-titulo" }, (marcado ? ic("certo", titulo) : titulo)), h("span", { class: "opcao-zoom-desc", text: desc }));
+    };
+    abrirDialogo("Acessibilidade: tamanho da tela", [
+      h("p", { id: "zoom-pergunta", text: "Escolha o tamanho das letras e dos botões. A escolha fica guardada neste navegador." }),
+      grupo,
+      h("p", { class: "recado", id: "recado-zoom-dialogo", role: "status", hidden: true }),
+    ], [h("button", { class: "btn btn-principal", type: "button", onclick: fecharDialogo }, "Pronto")]);
+    grupo.append(
+      opcao(false, "Tamanho normal (100%)", "O tamanho comum. É o indicado quando o computador já está com a tela ampliada."),
+      opcao(true, "Ampliado (200%)", "Letras e botões bem grandes, como nas versões anteriores."));
+  }
+
   // ---------- estado ----------
   let modalidades = [];
   let estado = null;
@@ -212,11 +267,13 @@
     if (typeof s.jogoId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(s.jogoId)) s.jogoId = novoJogoId();
     s.pessoas = s.pessoas.map((p) => ({
       nome: String(p.nome || ""),
-      numeros: Array.isArray(p.numeros) ? p.numeros.slice().sort((a, b) => a - b) : [],
+      // mantém a ordem em que os números foram marcados
+      numeros: Array.isArray(p.numeros) ? p.numeros.slice() : [],
       incluirInteiro: !!p.incluirInteiro,
     }));
     s.jogos = s.jogos.map((j) => ({
-      numeros: (j.numeros || []).slice().sort((a, b) => a - b),
+      // mantém a ordem em que os números foram marcados (a chave "Ordem crescente" só muda a exibição)
+      numeros: (j.numeros || []).slice(),
       origem: j.origem || null,
       marcado: j.marcado !== false,
       populares: Array.isArray(j.populares) ? j.populares : [],
@@ -834,7 +891,7 @@
     acoes.push(h("button", { class: "btn", type: "button", onclick: fecharDialogo }, "Cancelar"));
     acoes.push(h("button", { class: "btn btn-principal", type: "button", onclick: () => {
       const guardados = nova ? [] : p.numeros.filter((n) => n > mod().volante);
-      const numeros = [...selecionados, ...guardados].sort((a, b) => a - b);
+      const numeros = [...selecionados, ...guardados];
       const nomeTxt = nome.value.trim() || "Pessoa " + (nova ? estado.pessoas.length + 1 : indice + 1);
       guardarParaDesfazer();
       if (nova) estado.pessoas.push({ nome: nomeTxt, numeros, incluirInteiro: false });
@@ -915,6 +972,48 @@
     else fazer();
   }
 
+  // ---------- ordem crescente (só na exibição; a ordem marcada continua guardada) ----------
+  const CHAVE_ORDEM = "sorteio-honesto-ordem-crescente";
+  let ordemCrescente = false;
+  try { ordemCrescente = localStorage.getItem(CHAVE_ORDEM) === "sim"; } catch (e) { /* fica desligada */ }
+
+  function numerosNaTela(j) {
+    return ordemCrescente ? j.numeros.slice().sort((a, b) => a - b) : j.numeros;
+  }
+
+  function chaveOrdem() {
+    const b = h("button", {
+      class: "chave-io", type: "button", role: "switch", id: "chave-ordem", "aria-checked": String(ordemCrescente),
+      "aria-label": "Ordem crescente: mostrar os números de cada jogo do menor para o maior",
+    });
+    const desenhar = () => {
+      b.setAttribute("aria-checked", String(ordemCrescente));
+      b.replaceChildren(
+        h("span", { class: "chave-io-texto", text: "Ordem crescente" }),
+        h("span", { class: "chave-io-trilho", "aria-hidden": "true" },
+          h("span", { class: "chave-io-lado chave-io-i", text: "I" }),
+          h("span", { class: "chave-io-lado chave-io-o", text: "O" }),
+          h("span", { class: "chave-io-botao" })));
+    };
+    b.addEventListener("click", () => {
+      ordemCrescente = !ordemCrescente;
+      try { localStorage.setItem(CHAVE_ORDEM, ordemCrescente ? "sim" : "nao"); } catch (e) { /* segue */ }
+      desenhar();
+      // troca só as bolas, sem redesenhar a tela (não mexe na rolagem)
+      for (const linha of tela.querySelectorAll(".jogo[data-jogo]")) {
+        const j = estado.jogos[Number(linha.dataset.jogo)];
+        const bolas = linha.querySelector(".bolas");
+        if (!j || !bolas) continue;
+        bolas.replaceChildren(...numerosNaTela(j).map((n) => h("span", { class: "bola", text: dois(n) })));
+      }
+      porRecado("ordem", ordemCrescente
+        ? "Ordem crescente ligada: os números de cada jogo aparecem do menor para o maior."
+        : "Ordem crescente desligada: os números voltaram para a ordem em que foram marcados.");
+    });
+    desenhar();
+    return b;
+  }
+
   // ---------- jogos ----------
   function limparNotaJogo() {
     notaJogo = null;
@@ -935,10 +1034,12 @@
       h("h1", { text: "Seus " + estado.jogos.length + " jogos · " + mod().nome }),
       h("div", { class: "acoes m0" },
         h("button", { class: "btn btn-pequeno", type: "button", onclick: () => ir("montar") }, ic("seta-esq", "Montar")),
+        chaveOrdem(),
         h("button", { class: "btn btn-azul", type: "button", id: "btn-salvar", "aria-expanded": "false", "aria-controls": "area-salvar", onclick: salvarManual }, ic("salvar", "SALVAR")))));
     frag.append(h("div", { class: "cartao area-salvar", id: "area-salvar", hidden: true }));
 
     frag.append(mostrarRecado("jogos"));
+    frag.append(mostrarRecado("ordem"));
     for (const a of estado.avisos) frag.append(h("div", { class: "aviso", text: a }));
 
     if (!estado.jogos.length) {
@@ -969,13 +1070,13 @@
         },
       });
       const bolas = h("div", { class: "bolas" });
-      j.numeros.forEach((n, k) => {
+      numerosNaTela(j).forEach((n, k) => {
         const b = h("span", { class: "bola" + (animarBolas ? " animar-bola" : ""), text: dois(n) });
         if (animarBolas) b.classList.add("atraso-" + Math.min(12, i * 2 + Math.floor(k / 2)));
         bolas.append(b);
       });
       const meio = h("div", null, bolas);
-      if (j.origem) meio.append(h("span", { class: "jogo-origem", text: "jogo de " + j.origem }));
+      if (j.origem) meio.append(h("span", { class: "jogo-origem", text: j.origem }));
       if (j.populares && j.populares.length) {
         meio.append(h("span", { class: "etiqueta-popular", title: j.populares.join("; "), text: "muita gente faz esse tipo de jogo" }));
       }
@@ -1029,14 +1130,15 @@
           v.msg.hidden = false;
           return;
         }
-        const novo = [...selecionados].sort((a, b) => a - b);
-        if (estado.jogos.some((o, k) => k !== i && o.numeros.join(",") === novo.join(","))) {
+        const novo = [...selecionados]; // na ordem em que foram marcados
+        const chaveJogo = (ns) => ns.slice().sort((a, b) => a - b).join(",");
+        if (estado.jogos.some((o, k) => k !== i && chaveJogo(o.numeros) === chaveJogo(novo))) {
           v.msg.textContent = "Esse jogo já está na lista. Mude algum número.";
           v.msg.hidden = false;
           return;
         }
         const antes = j.numeros;
-        const igual = antes.join(",") === novo.join(",");
+        const igual = chaveJogo(antes) === chaveJogo(novo) && antes.join(",") === novo.join(",");
         if (!igual) {
           guardarParaDesfazer();
           j.numeros = novo;
@@ -1170,9 +1272,9 @@
     estado.jogos.forEach((j, i) => {
       const linha = h("div", { class: "jogo" + (j.marcado ? "" : " desmarcado"), dataset: { jogo: i } });
       const bolas = h("div", { class: "bolas" });
-      j.numeros.forEach((n) => bolas.append(h("span", { class: "bola", text: dois(n) })));
+      numerosNaTela(j).forEach((n) => bolas.append(h("span", { class: "bola", text: dois(n) })));
       const meio = h("div", null, bolas);
-      if (j.origem) meio.append(h("span", { class: "jogo-origem", text: "jogo de " + j.origem }));
+      if (j.origem) meio.append(h("span", { class: "jogo-origem", text: j.origem }));
       if (!j.marcado) meio.append(h("span", { class: "subtitulo m0", text: "desmarcado" }));
       linha.append(h("span", { class: "jogo-num", text: (i + 1) + "." }), meio);
       frag.append(linha);
@@ -1305,7 +1407,7 @@
       jogos.forEach((j) => {
         const bolas = h("div", { class: "bolas" });
         j.numeros.forEach((n) => bolas.append(h("span", { class: "bola", text: dois(n) })));
-        lista.append(h("li", null, bolas));
+        lista.append(h("li", null, bolas, j.origem ? h("span", { class: "jogo-origem", text: j.origem }) : null));
       });
       res.append(lista);
       const nomeCampo = h("input", { type: "text", id: "nome-importar", maxlength: "60", value: importacao.nome !== undefined ? importacao.nome : importacao.arquivo.replace(/\.txt$/i, "") });
@@ -1342,6 +1444,7 @@
       h("div", { class: "acoes m0" },
         h("button", { class: "btn btn-pequeno", type: "button", onclick: () => { voltarPara = "historico"; abrirImportar(); } }, ic("arquivo", "Importar jogo de um arquivo .txt")),
         h("button", { class: "btn btn-pequeno", type: "button", onclick: () => voltarTela(voltarPara === "historico" || voltarPara === "importar" ? "inicio" : voltarPara) }, ic("seta-esq", "Voltar")))));
+    frag.append(mostrarRecado("salvos"));
     frag.append(h("div", { class: "aviso-calmo" }, icone("certo"),
       h("p", { class: "m0" }, h("strong", null, "Abrir um jogo não apaga nenhum outro. "),
         "Tudo o que foi feito continua guardado aqui, com todas as versões.")));
@@ -1375,7 +1478,14 @@
       } else {
         acoes.append(h("button", { class: "btn btn-principal", type: "button", onclick: () => abrirVersao(g, g.versoes[0], false) }, ic("pasta", "Abrir este jogo")));
       }
+      acoes.append(
+        h("button", { class: "btn btn-pequeno", type: "button", dataset: { renomear: g.jogoId }, "aria-expanded": String(renomeando === g.jogoId), onclick: () => {
+          renomeando = renomeando === g.jogoId ? null : g.jogoId;
+          redesenhar('[data-renomear="' + g.jogoId + '"]');
+        } }, ic("lapis", "Mudar o nome")),
+        h("button", { class: "btn btn-pequeno btn-perigo-claro", type: "button", dataset: { apagar: g.jogoId }, onclick: () => abrirApagar(g, titulo) }, ic("lixo", "Apagar")));
       cartao.append(acoes);
+      if (renomeando === g.jogoId) cartao.append(areaRenomear(g, titulo));
 
       const antigas = g.versoes.slice(1);
       if (antigas.length) {
@@ -1429,6 +1539,185 @@
     return frag;
   }
 
+  // ---------- renomear e apagar jogo salvo ----------
+  let renomeando = null; // jogoId do cartão com o campo de nome aberto
+
+  function areaRenomear(g, titulo) {
+    const id = "renomear-" + g.jogoId;
+    const campo = h("input", { type: "text", id, maxlength: "60", value: g.titulo || "", "aria-label": "Novo nome para “" + titulo + "”" });
+    const msg = h("p", { class: "recado recado-atencao", role: "status", hidden: true });
+    const fechar = () => { renomeando = null; redesenhar('[data-renomear="' + g.jogoId + '"]'); };
+    const gravar = async () => {
+      const nome = campo.value.trim();
+      try {
+        // se há mudanças do jogo aberto ainda não enviadas, envia antes (para não gravar o nome antigo por cima)
+        if (pendente) await salvarAutomatico(resumoPendente);
+        const r = await api("/api/renomear", { jogoId: g.jogoId, nome });
+        if (r.aberto && estado && estado.jogoId === g.jogoId) {
+          estado.nome = nome;
+          guardarRascunho(!pendente);
+        }
+        renomeando = null;
+        recado("salvos", "O nome agora é " + (nome ? "“" + nome + "”" : "“Jogo sem nome”") + " (antes: “" + titulo + "”). Os jogos e as versões continuam guardados.");
+        focoPendente = '[data-renomear="' + g.jogoId + '"]';
+        redesenhar(null);
+      } catch (e) {
+        msg.hidden = false;
+        msg.replaceChildren(...ic("alerta", "Não consegui mudar o nome: " + e.message));
+      }
+    };
+    campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); gravar(); } if (ev.key === "Escape") fechar(); });
+    const area = h("div", { class: "area-renomear" },
+      h("label", { class: "campo", for: id, text: "Novo nome:" }), campo, msg,
+      h("div", { class: "acoes" },
+        h("button", { class: "btn btn-principal btn-pequeno", type: "button", onclick: gravar }, ic("certo", "Salvar o nome")),
+        h("button", { class: "btn btn-pequeno", type: "button", onclick: fechar }, "Cancelar")));
+    setTimeout(() => { campo.focus({ preventScroll: true }); campo.select(); }, 30);
+    return area;
+  }
+
+  // Controle "deslize para apagar", como o "deslize para desbloquear" do iPhone antigo.
+  function deslizeParaApagar(aoConfirmar) {
+    const trilho = h("div", { class: "deslize", id: "deslize-apagar" });
+    const texto = h("span", { class: "deslize-texto", "aria-hidden": "true", text: "deslize para apagar ›››" });
+    const alca = h("button", {
+      class: "deslize-alca", type: "button", role: "slider", "aria-label": "Deslize para apagar",
+      "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0", "aria-valuetext": "no começo",
+    }, icone("seta-dir"));
+    trilho.append(texto, alca);
+    let inicioX = 0, x = 0, arrastando = false, feito = false, escala = 1;
+    const maximo = () => Math.max(1, trilho.clientWidth - alca.offsetWidth - 8);
+    const por = (v, animar) => {
+      x = Math.max(0, Math.min(maximo(), v));
+      alca.classList.toggle("voltando", !!animar);
+      texto.classList.toggle("voltando", !!animar);
+      alca.style.transform = "translateX(" + x + "px)";
+      texto.style.opacity = String(Math.max(0, 1 - x / maximo()));
+      const pct = Math.round((x / maximo()) * 100);
+      alca.setAttribute("aria-valuenow", String(pct));
+      alca.setAttribute("aria-valuetext", pct >= 100 ? "no fim" : pct + "%");
+    };
+    const concluir = () => {
+      if (feito) return;
+      feito = true;
+      por(maximo(), false);
+      trilho.classList.add("deslize-feito");
+      texto.textContent = "apagando…";
+      texto.style.opacity = "1";
+      aoConfirmar();
+    };
+    alca.addEventListener("pointerdown", (ev) => {
+      if (feito) return;
+      arrastando = true;
+      // com o zoom da página (100% = metade do tamanho), os pixels da tela e os do layout diferem
+      escala = trilho.getBoundingClientRect().width / trilho.offsetWidth || 1;
+      inicioX = ev.clientX - x * escala;
+      alca.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    alca.addEventListener("pointermove", (ev) => {
+      if (!arrastando || feito) return;
+      por((ev.clientX - inicioX) / escala, false);
+    });
+    const soltar = () => {
+      if (!arrastando || feito) return;
+      arrastando = false;
+      if (x >= maximo() * 0.92) concluir();
+      else por(0, true); // voltou antes do fim: a alça volta ao começo
+    };
+    alca.addEventListener("pointerup", soltar);
+    alca.addEventListener("pointercancel", soltar);
+    // teclado: setas movem; Enter ou espaço levam até o fim
+    alca.addEventListener("keydown", (ev) => {
+      if (feito) return;
+      if (ev.key === "ArrowRight") { ev.preventDefault(); por(x + maximo() / 5, false); if (x >= maximo() * 0.99) concluir(); }
+      else if (ev.key === "ArrowLeft") { ev.preventDefault(); por(x - maximo() / 5, false); }
+      else if (ev.key === "Home") { ev.preventDefault(); por(0, true); }
+      else if (ev.key === "Enter" || ev.key === " " || ev.key === "End") { ev.preventDefault(); concluir(); }
+    });
+    return trilho;
+  }
+
+  function abrirApagar(g, titulo) {
+    let modo = "deslize";
+    const corpo = h("div", { class: "apagar-corpo" });
+    const cancelar = h("button", { class: "btn", type: "button", onclick: fecharDialogo }, "Cancelar");
+    const okTexto = h("button", { class: "btn btn-perigo", type: "button", id: "btn-apagar-ok" }, ic("lixo", "OK, apagar"));
+    const abas = h("div", { class: "abas-apagar", role: "tablist", "aria-label": "Jeito de confirmar" });
+    const aba = (id, rotulo) => h("button", {
+      class: "btn btn-pequeno aba-apagar", type: "button", role: "tab", id: "aba-" + id, "aria-controls": "painel-apagar",
+      onclick: () => { modo = id; desenhar(); },
+    }, rotulo);
+    abas.append(aba("deslize", "Deslizar para apagar"), aba("texto", "Escrever APAGAR"));
+
+    const apagar = async () => {
+      try {
+        if (pendente) await salvarAutomatico(resumoPendente);
+        const r = await api("/api/apagar", { jogoId: g.jogoId, confirmar: "APAGAR" });
+        fecharDialogo();
+        if (r.aberto) {
+          // o jogo apagado era o aberto: começa do zero, sem trazer o rascunho dele de volta
+          clearTimeout(temporizadorAutosave);
+          temporizadorAutosave = null;
+          desfazer.length = 0;
+          atualizarBotaoDesfazer();
+          estado = estadoNovo(estado.modalidade);
+          pendente = false;
+          guardarRascunho(true);
+          for (const k of Object.keys(recados)) delete recados[k];
+        }
+        await atualizarConcluidos();
+        recado("salvos", "“" + titulo + "” foi apagado" + (r.versoes ? ", com " + plural(r.versoes, "versão guardada", "versões guardadas") : "") + ". Os outros jogos salvos continuam guardados.");
+        if (telaAtual === "historico") redesenhar(null);
+        else ir("historico");
+      } catch (e) {
+        const m = $("#apagar-erro");
+        if (m) { m.hidden = false; m.replaceChildren(...ic("alerta", "Não consegui apagar: " + e.message)); }
+      }
+    };
+    okTexto.addEventListener("click", () => {
+      const campo = $("#campo-apagar");
+      if (!campo) return;
+      if (campo.value.trim().toUpperCase() !== "APAGAR") {
+        const m = $("#apagar-erro");
+        m.hidden = false;
+        m.replaceChildren(...ic("alerta", "Para apagar, escreva APAGAR no campo e depois toque em OK."));
+        campo.focus();
+        return;
+      }
+      apagar();
+    });
+
+    function desenhar() {
+      for (const b of abas.querySelectorAll(".aba-apagar")) {
+        const este = b.id === "aba-" + modo;
+        b.setAttribute("aria-selected", String(este));
+        b.classList.toggle("escolhida", este);
+      }
+      const painel = h("div", { id: "painel-apagar", role: "tabpanel", "aria-labelledby": "aba-" + modo });
+      if (modo === "deslize") {
+        painel.append(
+          h("p", { text: "Para confirmar, arraste o botão até o fim da barra." }),
+          deslizeParaApagar(apagar));
+      } else {
+        const campo = h("input", { type: "text", id: "campo-apagar", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-describedby": "apagar-erro" });
+        campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); okTexto.click(); } });
+        painel.append(
+          h("label", { class: "campo", for: "campo-apagar", text: "Para confirmar, escreva APAGAR e toque em OK:" }),
+          campo);
+        setTimeout(() => campo.focus({ preventScroll: true }), 30);
+      }
+      corpo.replaceChildren(
+        h("p", null, "Você vai apagar ", h("strong", { text: "“" + titulo + "”" }), ", com todas as versões dele. Não dá para desfazer."),
+        abas, painel,
+        h("p", { class: "recado recado-atencao", id: "apagar-erro", role: "alert", hidden: true }));
+      $("#dialogo-acoes").replaceChildren(...(modo === "texto" ? [cancelar, okTexto] : [cancelar]));
+    }
+    abrirDialogo("Apagar este jogo salvo?", corpo, [cancelar]);
+    desenhar();
+  }
+
+
   function abrirVersao(g, v, copia) {
     const titulo = g.titulo || "Jogo sem nome";
     const corpo = copia
@@ -1469,8 +1758,30 @@
 
 
   // ---------- exportar ----------
+  // Texto para copiar e colar no site: só os números.
   function textoDosJogos() {
     return jogosMarcados().map((j) => j.numeros.map(dois).join(" ")).join("\r\n") + "\r\n";
+  }
+
+  // Texto do arquivo .txt: os números e, quando o jogo é o de uma pessoa, o nome dela entre parênteses.
+  // O programa lê esse nome de volta ao importar; listas só com números continuam funcionando.
+  function textoDoArquivo() {
+    const linhas = [];
+    if (estado.nome) linhas.push("Sorteio Honesto · " + mod().nome + " · " + estado.nome, "");
+    for (const j of jogosMarcados()) {
+      const nome = j.origem ? String(j.origem).replace(/[()\[\]\r\n]/g, " ").trim() : "";
+      linhas.push(j.numeros.map(dois).join(" ") + (nome ? " (" + nome + ")" : ""));
+    }
+    return linhas.join("\r\n") + "\r\n";
+  }
+
+  // Nome de arquivo seguro (Windows, macOS e Linux) a partir do nome do jogo salvo.
+  function nomeDeArquivo(nome) {
+    let base = String(nome || "").trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/^[.\s]+|[.\s]+$/g, "");
+    base = Array.from(base).slice(0, 80).join("").replace(/[.\s]+$/g, "");
+    if (!base) return "sorteio-honesto-jogos.txt";
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base = "_" + base;
+    return base + ".txt";
   }
 
   // ---------- concluir ----------
@@ -1565,17 +1876,17 @@
         const r = await fetch("/api/exportar", {
           method: "POST",
           headers: { "X-Token": token, "Content-Type": "application/json" },
-          body: JSON.stringify({ texto: textoDosJogos() }),
+          body: JSON.stringify({ texto: textoDoArquivo(), nome: estado.nome || "" }),
         });
         if (!r.ok) throw new Error("falhou");
         const blob = await r.blob();
         const url = URL.createObjectURL(blob);
-        const a = h("a", { href: url, download: "sorteio-honesto-jogos.txt" });
+        const a = h("a", { href: url, download: nomeDeArquivo(estado.nome) });
         document.body.append(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
-        porRecado("exportar", "Arquivo “sorteio-honesto-jogos.txt” salvo na pasta Downloads.");
+        porRecado("exportar", "Arquivo “" + nomeDeArquivo(estado.nome) + "” salvo na pasta Downloads.");
       } catch (e) {
         porRecado("exportar", "Não consegui salvar o arquivo. Tente “Copiar” ou “Imprimir”.", "atencao");
       }
@@ -1623,7 +1934,7 @@
     const j = jogos[indicePassar];
     const feito = marcadosPassar.has(indicePassar);
     frag.append(h("h1", { text: "Jogo " + (indicePassar + 1) + " de " + jogos.length }));
-    frag.append(h("p", { class: "progresso", text: "Já marcados: " + marcadosPassar.size + " de " + jogos.length + (j.origem ? " · jogo de " + j.origem : "") }));
+    frag.append(h("p", { class: "progresso", text: "Já marcados: " + marcadosPassar.size + " de " + jogos.length + (j.origem ? " · " + j.origem : "") }));
     const bolas = h("div", { class: "bolas" + (feito ? " ja-marcado" : "") });
     j.numeros.forEach((n) => bolas.append(h("span", { class: "bola", text: dois(n) })));
     frag.append(bolas);
@@ -1698,6 +2009,8 @@
   $("#btn-inicio").addEventListener("click", () => ir("inicio"));
   $("#btn-historico-topo").addEventListener("click", () => { voltarPara = telaAtual; secaoSalvos = ""; ir("historico"); });
   $("#btn-como-topo").addEventListener("click", () => { voltarPara = telaAtual; ir("como"); });
+  $("#btn-zoom-topo").addEventListener("click", abrirAcessibilidade);
+  aplicarZoom();
   $("#btn-desfazer").addEventListener("click", () => {
     if (!desfazer.length) return;
     estado = desfazer.pop();

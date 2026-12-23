@@ -767,3 +767,153 @@ html:has(.fora-do-ar[open]) { overflow: hidden; }
 .linhas-ruins { margin: 8px 0; padding-left: 24px; }
 .lista-importados { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 8px; }
 .lista-importados li { display: flex; align-items: center; gap: 12px; }
+
+/* ---------- acessibilidade: tamanho da tela ----------
+   Padrão 100%: metade do tamanho grande (que fica como opção "Ampliado", 200%). */
+html { zoom: 0.5; }
+html.zoom-ampliado { zoom: 1; }
+
+.opcoes-zoom { display: grid; gap: 12px; margin: 12px 0; }
+.opcao-zoom {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 14px 20px;
+}
+.opcao-zoom-titulo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; }
+.opcao-zoom-desc { font-size: 0.9rem; color: var(--tinta-2); font-weight: 400; }
+.opcao-zoom.escolhida { background: var(--verde-claro); border-color: var(--verde-escuro); box-shadow: inset 0 0 0 3px var(--verde-escuro); }
+
+/* ---------- chave I/O: ordem crescente ---------- */
+.chave-io {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 8px 6px 16px;
+  border-radius: 14px;
+  border: 3px solid var(--verde-escuro);
+  background: var(--papel);
+  color: var(--verde-escuro);
+  font-weight: 700;
+  cursor: pointer;
+}
+.chave-io-trilho {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 96px;
+  height: 44px;
+  border-radius: 999px;
+  background: #6b6f6a;
+  border: 2px solid #3d4740;
+  padding: 0 12px;
+  color: #fff;
+  font-weight: 800;
+  transition: background 160ms ease-out;
+}
+.chave-io-lado { position: relative; z-index: 1; font-size: 0.95rem; line-height: 1; }
+.chave-io-botao {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(#ffffff, #d9d9d9);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms ease-out;
+}
+.chave-io[aria-checked="true"] .chave-io-trilho { background: var(--verde); border-color: var(--verde-escuro); }
+.chave-io[aria-checked="true"] .chave-io-botao { transform: translateX(52px); }
+.chave-io[aria-checked="true"] .chave-io-o { color: rgba(255, 255, 255, 0.75); }
+.chave-io[aria-checked="false"] .chave-io-i { color: rgba(255, 255, 255, 0.75); }
+
+/* ---------- renomear e apagar jogo salvo ---------- */
+.btn-perigo { border-color: #8f1d1d; background: #8f1d1d; color: #fff; }
+.btn-perigo:hover { background: #6f1414; }
+.btn-perigo-claro { border-color: #8f1d1d; color: #8f1d1d; }
+.btn-perigo-claro:hover { background: #f9e2e2; }
+.area-renomear {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 2px dashed var(--borda);
+  border-radius: 12px;
+  background: var(--papel);
+}
+.area-renomear input { width: 100%; max-width: 520px; }
+.abas-apagar { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.aba-apagar.escolhida { background: var(--verde-claro); box-shadow: inset 0 0 0 3px var(--verde-escuro); }
+#campo-apagar { width: 100%; max-width: 360px; text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* deslize para apagar (como o "deslize para desbloquear" do iPhone antigo) */
+.deslize {
+  position: relative;
+  height: 76px;
+  border-radius: 18px;
+  border: 3px solid #5a1a1a;
+  background: linear-gradient(#3a3f3b, #232825);
+  overflow: hidden;
+  margin: 8px 0 4px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.deslize-texto {
+  position: absolute;
+  inset: 0 12px 0 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: transparent;
+  background: linear-gradient(90deg, #8d948e 0%, #ffffff 45%, #8d948e 70%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: deslize-brilho 2.4s linear infinite;
+  pointer-events: none;
+}
+@keyframes deslize-brilho {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+.deslize-alca {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 68px;
+  height: 62px;
+  border-radius: 14px;
+  border: 0;
+  background: linear-gradient(#ffffff, #d4d4d4);
+  color: #5a1a1a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+.deslize-alca .ico { width: 1.4em; height: 1.4em; }
+.deslize-alca:active { cursor: grabbing; }
+.deslize-alca.voltando, .deslize-texto.voltando { transition: transform 220ms ease-out, opacity 220ms ease-out; }
+.deslize-feito { background: #8f1d1d; }
+.lista-importados li .jogo-origem { margin-left: 12px; }
+
+/* Rodapé sempre no fim da tela: com zoom 0.5 (tamanho 100%), 100vh vira só metade da janela,
+   então a altura mínima dobra. No ampliado (zoom 1) continua 100vh. */
+html:not(.zoom-ampliado) body { min-height: 200vh; min-height: 200dvh; }
+html:not(.zoom-ampliado) .fora-do-ar {
+  width: 200vw;
+  max-width: 200vw;
+  height: 200vh;
+  max-height: 200vh;
+  height: 200dvh;
+  max-height: 200dvh;
+}
