@@ -279,6 +279,14 @@ pub fn tratar(app: &App, p: &Pedido) -> Resposta {
             Ok(j) => abrir(app, &j),
             Err(r) => r,
         },
+        ("POST", "/api/renomear") => match corpo() {
+            Ok(j) => renomear(app, &j),
+            Err(r) => r,
+        },
+        ("POST", "/api/apagar") => match corpo() {
+            Ok(j) => apagar(app, &j),
+            Err(r) => r,
+        },
         ("GET", "/api/pulso") | ("POST", "/api/pulso") => {
             app.sinal();
             Resposta::json(200, Json::obj(vec![("ok", Json::Bool(true))]))
@@ -290,10 +298,11 @@ pub fn tratar(app: &App, p: &Pedido) -> Resposta {
         ("POST", "/api/exportar") => match corpo() {
             Ok(j) => {
                 let texto = j.get("texto").and_then(|t| t.as_str()).unwrap_or("");
+                let nome = j.get("nome").and_then(|t| t.as_str()).unwrap_or("");
                 let mut r = Resposta::texto(200, "text/plain; charset=utf-8", texto.to_string());
                 r.extras.push((
                     "Content-Disposition".into(),
-                    "attachment; filename=\"sorteio-honesto-jogos.txt\"".into(),
+                    disposicao_anexo(&nome_de_arquivo(nome)),
                 ));
                 r
             }
@@ -531,7 +540,13 @@ fn importar(app: &App, j: &Json) -> Resposta {
         .iter()
         .map(|r| Json::obj(vec![("linha", Json::num(r.linha as u64)), ("texto", Json::str(r.texto.clone())), ("motivo", Json::str(r.motivo.clone()))]))
         .collect();
-    let jogos_json: Vec<Json> = l.jogos.iter().map(|(_, g)| Json::obj(vec![("numeros", Json::nums(g))])).collect();
+    let origem_de = |i: usize| l.origens.get(i).cloned().flatten().map(Json::str).unwrap_or(Json::Null);
+    let jogos_json: Vec<Json> = l
+        .jogos
+        .iter()
+        .enumerate()
+        .map(|(i, (_, g))| Json::obj(vec![("numeros", Json::nums(g)), ("origem", origem_de(i))]))
+        .collect();
     let mut resp = vec![
         ("jogos", Json::Arr(jogos_json)),
         ("ruins", Json::Arr(ruins)),
@@ -559,10 +574,11 @@ fn importar(app: &App, j: &Json) -> Resposta {
     let jogos: Vec<Json> = l
         .jogos
         .iter()
-        .map(|(_, g)| {
+        .enumerate()
+        .map(|(i, (_, g))| {
             Json::obj(vec![
                 ("numeros", Json::nums(g)),
-                ("origem", Json::Null),
+                ("origem", origem_de(i)),
                 ("marcado", Json::Bool(true)),
                 ("populares", Json::Arr(vec![])),
             ])
@@ -696,6 +712,81 @@ pub fn servir(listener: TcpListener, app: Arc<App>) {
                     break;
                 }
             }
+        }
+    }
+}
+
+
+/// Nome de arquivo seguro em Windows, macOS e Linux, a partir do nome do jogo salvo.
+/// Sem nome, usa "sorteio-honesto-jogos.txt".
+pub fn nome_de_arquivo(nome: &str) -> String {
+    let mut base: String = nome
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c })
+        .collect();
+    base = base.trim().trim_matches('.').trim().chars().take(80).collect();
+    base = base.trim_end_matches(['.', ' ']).to_string();
+    let reservados = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+    if base.is_empty() {
+        return "sorteio-honesto-jogos.txt".to_string();
+    }
+    if reservados.contains(&base.to_ascii_uppercase().as_str()) {
+        base.insert(0, '_');
+    }
+    format!("{}.txt", base)
+}
+
+/// Cabeçalho Content-Disposition com nome simples (ASCII) e nome UTF-8 (RFC 5987).
+fn disposicao_anexo(arquivo: &str) -> String {
+    let simples: String = arquivo
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || " .-_()".contains(c) { c } else { '_' })
+        .collect();
+    let mut utf8 = String::new();
+    for b in arquivo.as_bytes() {
+        let c = *b as char;
+        if b.is_ascii_alphanumeric() || ".-_()".contains(c) {
+            utf8.push(c);
+        } else {
+            utf8.push_str(&format!("%{:02X}", b));
+        }
+    }
+    format!("attachment; filename=\"{}\"; filename*=UTF-8''{}", simples, utf8)
+}
+
+fn renomear(app: &App, j: &Json) -> Resposta {
+    let jogo_id = j.get("jogoId").and_then(|v| v.as_str()).unwrap_or("");
+    let nome = j.get("nome").and_then(|v| v.as_str()).unwrap_or("");
+    let mut a = app.armazem.lock().unwrap();
+    match a.renomear_jogo(jogo_id, nome) {
+        Ok(Some(aberto)) => {
+            let estado = if aberto { a.ler_estado() } else { None };
+            Resposta::json(200, Json::obj(vec![("ok", Json::Bool(true)), ("aberto", Json::Bool(aberto)), ("estado", estado.unwrap_or(Json::Null))]))
+        }
+        Ok(None) => Resposta::erro(404, "Não achei esse jogo salvo."),
+        Err(e) => {
+            a.log(&format!("erro ao renomear: {}", e));
+            Resposta::erro(500, "Não consegui mudar o nome no computador.")
+        }
+    }
+}
+
+/// Apaga um jogo salvo, só com a confirmação explícita (confirmar: "APAGAR").
+fn apagar(app: &App, j: &Json) -> Resposta {
+    let jogo_id = j.get("jogoId").and_then(|v| v.as_str()).unwrap_or("");
+    if j.get("confirmar").and_then(|v| v.as_str()) != Some("APAGAR") {
+        return Resposta::erro(400, "Faltou a confirmação para apagar.");
+    }
+    let mut a = app.armazem.lock().unwrap();
+    match a.apagar_jogo(jogo_id) {
+        Ok(Some((versoes, aberto))) => {
+            Resposta::json(200, Json::obj(vec![("ok", Json::Bool(true)), ("versoes", Json::num(versoes as u64)), ("aberto", Json::Bool(aberto))]))
+        }
+        Ok(None) => Resposta::erro(404, "Não achei esse jogo salvo."),
+        Err(e) => {
+            a.log(&format!("erro ao apagar: {}", e));
+            Resposta::erro(500, "Não consegui apagar no computador.")
         }
     }
 }
@@ -949,5 +1040,83 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&r.corpo), "01 02 03 04 05 06\n");
         assert_eq!(tratar(&a, &pedido("POST", "/api/fechar", Some("abc123"), "{}")).status, 200);
         assert!(a.fechar.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn nome_de_arquivo_seguro_a_partir_do_nome_do_jogo() {
+        assert_eq!(nome_de_arquivo("Bolão de exemplo"), "Bolão de exemplo.txt");
+        assert_eq!(nome_de_arquivo("a/b:c*d?e\"f<g>h|i"), "a-b-c-d-e-f-g-h-i.txt");
+        assert_eq!(nome_de_arquivo("  ...  "), "sorteio-honesto-jogos.txt");
+        assert_eq!(nome_de_arquivo(""), "sorteio-honesto-jogos.txt");
+        assert_eq!(nome_de_arquivo("fim."), "fim.txt");
+        assert_eq!(nome_de_arquivo("con"), "_con.txt");
+        let d = disposicao_anexo("Bolão.txt");
+        assert!(d.contains("filename=\"Bol_o.txt\""), "{}", d);
+        assert!(d.contains("filename*=UTF-8''Bol%C3%A3o.txt"), "{}", d);
+    }
+
+    #[test]
+    fn exportar_usa_o_nome_do_jogo_salvo() {
+        let a = app_teste();
+        let r = tratar(&a, &pedido("POST", "/api/exportar", Some("abc123"), r#"{"texto":"01 02 03 04 05 06","nome":"Bolão de exemplo"}"#));
+        assert_eq!(r.status, 200);
+        let d = r.extras.iter().find(|(k, _)| k == "Content-Disposition").map(|(_, v)| v.clone()).unwrap();
+        assert!(d.contains("Bol%C3%A3o%20de%20exemplo.txt"), "{}", d);
+        let r = tratar(&a, &pedido("POST", "/api/exportar", Some("abc123"), r#"{"texto":"x"}"#));
+        let d = r.extras.iter().find(|(k, _)| k == "Content-Disposition").map(|(_, v)| v.clone()).unwrap();
+        assert!(d.contains("sorteio-honesto-jogos.txt"), "{}", d);
+    }
+
+    #[test]
+    fn importar_devolve_e_guarda_o_nome_de_cada_pessoa() {
+        let a = app_teste();
+        let texto = "19 28 32 34 43 58 (Ana)\r\n03 08 16 24 27 28 (Bia)\r\n07 14 23 38 49 56\r\n";
+        let corpo = Json::obj(vec![("texto", Json::str(texto))]).to_compact();
+        let r = tratar(&a, &pedido("POST", "/api/importar", Some("abc123"), &corpo));
+        let j = corpo_json(&r);
+        let jogos = j.get("jogos").unwrap().as_array().unwrap();
+        assert_eq!(jogos[0].get("origem").unwrap().as_str(), Some("Ana"));
+        assert_eq!(jogos[1].get("origem").unwrap().as_str(), Some("Bia"));
+        assert_eq!(jogos[2].get("origem").unwrap(), &Json::Null);
+        let corpo = Json::obj(vec![("texto", Json::str(texto)), ("guardar", Json::Bool(true)), ("nome", Json::str("Bolão de exemplo"))]).to_compact();
+        let r = tratar(&a, &pedido("POST", "/api/importar", Some("abc123"), &corpo));
+        assert_eq!(r.status, 200);
+        let j = corpo_json(&r);
+        let e = j.get("estado").unwrap();
+        assert_eq!(e.get("nome").unwrap().as_str(), Some("Bolão de exemplo"));
+        let jogos = e.get("jogos").unwrap().as_array().unwrap();
+        assert_eq!(jogos[0].get("origem").unwrap().as_str(), Some("Ana"));
+        assert_eq!(jogos[1].get("numeros").unwrap().as_array().unwrap()[0].as_u64(), Some(3));
+    }
+
+    #[test]
+    fn renomear_e_apagar_jogo_salvo_pela_api() {
+        let a = app_teste();
+        let estado = Json::obj(vec![
+            ("jogoId", Json::str("jogo-aaa")),
+            ("nome", Json::str("Antigo")),
+            ("modalidade", Json::str("mega")),
+            ("jogos", Json::Arr(vec![Json::obj(vec![("numeros", Json::nums(&[1, 2, 3, 4, 5, 6]))])])),
+        ]);
+        let corpo = Json::obj(vec![("estado", estado), ("nome", Json::str("Antigo"))]).to_compact();
+        assert_eq!(tratar(&a, &pedido("POST", "/api/salvar", Some("abc123"), &corpo)).status, 200);
+        let r = tratar(&a, &pedido("POST", "/api/renomear", Some("abc123"), r#"{"jogoId":"jogo-aaa","nome":"Novo nome"}"#));
+        assert_eq!(r.status, 200);
+        assert_eq!(corpo_json(&r).get("aberto").unwrap(), &Json::Bool(true));
+        let r = tratar(&a, &pedido("GET", "/api/jogos", Some("abc123"), ""));
+        let jogos = corpo_json(&r).get("jogos").unwrap().as_array().unwrap().to_vec();
+        assert_eq!(jogos[0].get("titulo").unwrap().as_str(), Some("Novo nome"));
+        assert_eq!(tratar(&a, &pedido("POST", "/api/renomear", Some("abc123"), r#"{"jogoId":"nada","nome":"x"}"#)).status, 404);
+        // sem confirmação não apaga
+        assert_eq!(tratar(&a, &pedido("POST", "/api/apagar", Some("abc123"), r#"{"jogoId":"jogo-aaa"}"#)).status, 400);
+        let r = tratar(&a, &pedido("GET", "/api/jogos", Some("abc123"), ""));
+        assert_eq!(corpo_json(&r).get("jogos").unwrap().as_array().unwrap().len(), 1);
+        let r = tratar(&a, &pedido("POST", "/api/apagar", Some("abc123"), r#"{"jogoId":"jogo-aaa","confirmar":"APAGAR"}"#));
+        assert_eq!(r.status, 200);
+        assert_eq!(corpo_json(&r).get("aberto").unwrap(), &Json::Bool(true));
+        let r = tratar(&a, &pedido("GET", "/api/jogos", Some("abc123"), ""));
+        assert_eq!(corpo_json(&r).get("jogos").unwrap().as_array().unwrap().len(), 0);
+        assert_eq!(tratar(&a, &pedido("POST", "/api/apagar", Some("abc123"), r#"{"jogoId":"jogo-aaa","confirmar":"APAGAR"}"#)).status, 404);
+        assert_eq!(tratar(&a, &pedido("POST", "/api/apagar", None, r#"{"jogoId":"x","confirmar":"APAGAR"}"#)).status, 403);
     }
 }

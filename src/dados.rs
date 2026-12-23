@@ -547,6 +547,72 @@ impl Armazem {
         }
         Ok(apagados)
     }
+
+    /// Troca o nome de um jogo salvo em todas as suas versões (e no estado aberto, se for ele).
+    /// Os jogos e as versões em si não mudam.
+    /// Devolve `Ok(None)` se não existe jogo salvo com esse id; senão, se o jogo renomeado é o aberto.
+    pub fn renomear_jogo(&mut self, jogo_id: &str, nome: &str) -> io::Result<Option<bool>> {
+        if !jogo_id_valido(jogo_id) {
+            return Ok(None);
+        }
+        let nome: String = nome.trim().chars().take(60).collect();
+        let versoes: Vec<Entrada> = self.listar().into_iter().filter(|e| e.jogo_id == jogo_id).collect();
+        if versoes.is_empty() {
+            return Ok(None);
+        }
+        for e in &versoes {
+            let caminho = self.pasta.join("historico").join(format!("{}.json", e.id));
+            let doc = parse(&fs::read_to_string(&caminho)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+            let doc = com_campo(&doc, "nome", Json::str(nome.clone()));
+            let doc = match doc.get("estado") {
+                Some(estado @ Json::Obj(_)) => {
+                    let estado = com_campo(estado, "nome", Json::str(nome.clone()));
+                    com_campo(&doc, "estado", estado)
+                }
+                _ => doc,
+            };
+            escrever_seguro(&caminho, &doc.to_pretty())?;
+        }
+        let mut aberto = false;
+        if let Some(atual) = self.ler_estado() {
+            if atual.get("jogoId").and_then(|v| v.as_str()) == Some(jogo_id) {
+                aberto = true;
+                self.gravar_estado(&com_campo(&atual, "nome", Json::str(nome.clone())))?;
+            }
+        }
+        self.log(&format!("jogo salvo renomeado: {}", jogo_id));
+        Ok(Some(aberto))
+    }
+
+    /// Apaga um jogo salvo com todas as suas versões, a pedido da pessoa (depois da confirmação na tela).
+    /// Se o jogo apagado é o que está aberto, o estado aberto é limpo, para ele não voltar sozinho.
+    /// Devolve `Ok(None)` se não existe jogo salvo com esse id; senão, (versões apagadas, era o aberto).
+    pub fn apagar_jogo(&mut self, jogo_id: &str) -> io::Result<Option<(usize, bool)>> {
+        if !jogo_id_valido(jogo_id) {
+            return Ok(None);
+        }
+        let versoes: Vec<Entrada> = self.listar().into_iter().filter(|e| e.jogo_id == jogo_id).collect();
+        let atual = self.ler_estado();
+        let aberto = atual.as_ref().and_then(|e| e.get("jogoId")).and_then(|v| v.as_str()) == Some(jogo_id);
+        if versoes.is_empty() && !aberto {
+            return Ok(None);
+        }
+        for e in &versoes {
+            // só arquivos de histórico criados por este programa, dentro da pasta de histórico
+            if id_valido(&e.id) {
+                fs::remove_file(self.pasta.join("historico").join(format!("{}.json", e.id)))?;
+            }
+        }
+        if aberto {
+            let _ = fs::remove_file(self.arquivo_estado());
+        }
+        if self.ultimo_auto_jogo.as_deref() == Some(jogo_id) {
+            self.ultimo_auto_jogo = None;
+            self.ultimo_auto_estado = None;
+        }
+        self.log(&format!("jogo salvo apagado a pedido: {} ({} versões)", jogo_id, versoes.len()));
+        Ok(Some((versoes.len(), aberto)))
+    }
 }
 
 #[cfg(test)]
@@ -869,6 +935,50 @@ mod tests {
             assert!(do_dia[0].id.ends_with("2_auto"), "fica o mais novo do dia");
         }
         assert!(autos.iter().all(|e| !e.id.starts_with('v')));
+        fs::remove_dir_all(p).unwrap();
+    }
+
+    #[test]
+    fn renomear_jogo_salvo_troca_o_nome_em_todas_as_versoes() {
+        let p = pasta_temp("renomear");
+        let mut a = Armazem::abrir(p.clone()).unwrap();
+        a.registrar(Tipo::Manual, "Bolão de exemplo", "salvo", &estado_jogo("j1", "Bolão de exemplo", 2)).unwrap();
+        a.registrar(Tipo::Auto, "Bolão de exemplo", "auto", &estado_jogo("j1", "Bolão de exemplo", 3)).unwrap();
+        a.registrar(Tipo::Manual, "Outro", "salvo", &estado_jogo("j2", "Outro", 1)).unwrap();
+        a.gravar_estado(&estado_jogo("j1", "Bolão de exemplo", 3)).unwrap();
+        assert_eq!(a.renomear_jogo("j1", "  Nome novo  ").unwrap(), Some(true));
+        let grupos = a.grupos();
+        let g1 = grupos.iter().find(|g| g.jogo_id == "j1").unwrap();
+        assert_eq!(g1.titulo, "Nome novo");
+        assert_eq!(g1.versoes.len(), 2, "as versões continuam");
+        assert!(g1.versoes.iter().all(|v| v.nome == "Nome novo"));
+        assert_eq!(g1.n_jogos, 3);
+        let g2 = grupos.iter().find(|g| g.jogo_id == "j2").unwrap();
+        assert_eq!(g2.titulo, "Outro", "os outros jogos não mudam");
+        assert_eq!(a.ler_estado().unwrap().get("nome").unwrap().as_str(), Some("Nome novo"));
+        assert_eq!(a.renomear_jogo("nao-existe", "x").unwrap(), None);
+        assert_eq!(a.renomear_jogo("../j1", "x").unwrap(), None);
+        fs::remove_dir_all(p).unwrap();
+    }
+
+    #[test]
+    fn apagar_jogo_salvo_tira_todas_as_versoes_e_so_ele() {
+        let p = pasta_temp("apagar");
+        let mut a = Armazem::abrir(p.clone()).unwrap();
+        a.registrar(Tipo::Manual, "Um", "salvo", &estado_jogo("j1", "Um", 2)).unwrap();
+        a.registrar(Tipo::Auto, "Um", "auto", &estado_jogo("j1", "Um", 3)).unwrap();
+        a.registrar(Tipo::Manual, "Dois", "salvo", &estado_jogo("j2", "Dois", 1)).unwrap();
+        a.gravar_estado(&estado_jogo("j2", "Dois", 1)).unwrap();
+        assert_eq!(a.apagar_jogo("j1").unwrap(), Some((2, false)));
+        let grupos = a.grupos();
+        assert_eq!(grupos.len(), 1);
+        assert_eq!(grupos[0].jogo_id, "j2");
+        assert!(a.ler_estado().is_some(), "o jogo aberto era outro e continua");
+        assert_eq!(a.apagar_jogo("j1").unwrap(), None);
+        // apagar o jogo aberto limpa o estado aberto
+        assert_eq!(a.apagar_jogo("j2").unwrap(), Some((1, true)));
+        assert!(a.ler_estado().is_none());
+        assert!(a.grupos().is_empty());
         fs::remove_dir_all(p).unwrap();
     }
 }
