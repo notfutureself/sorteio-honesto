@@ -401,7 +401,9 @@ pub fn gerar(p: &Pedido, rng: &mut impl Fonte) -> io::Result<Result<Resultado, S
             ));
             continue;
         }
-        if !vistos.insert(nums.clone()) {
+        // compara pelo jogo ordenado: o jogo da pessoa guarda a ordem em que foi marcado,
+        // mas ainda é o mesmo jogo de outro com as mesmas dezenas em outra ordem
+        if !vistos.insert(chave(&nums)) {
             avisos.push(format!("O jogo de {} é igual a outro e entrou uma vez só.", nome));
             continue;
         }
@@ -634,6 +636,35 @@ mod tests {
         assert_eq!(reais(350), "R$ 3,50");
         assert_eq!(reais(23_256_000), "R$ 232.560,00");
         assert_eq!(um_em(7_151_980), "1 em 7.151.980");
+    }
+
+    #[test]
+    fn jogo_inteiro_da_pessoa_fora_de_ordem_conta_como_repetido() {
+        // duas pessoas com as mesmas dezenas, uma marcada fora de ordem
+        let mut p = pedido();
+        p.pessoas = vec![
+            Pessoa { nome: "Ana".into(), numeros: vec![3, 17, 22, 39, 44, 60], incluir_inteiro: true },
+            Pessoa { nome: "Bia".into(), numeros: vec![60, 44, 39, 22, 17, 3], incluir_inteiro: true },
+        ];
+        for s in 0..30 {
+            let mut r = Semente(s);
+            let res = gerar(&p, &mut r).unwrap().unwrap();
+            let iguais = res.jogos.iter().filter(|j| chave(&j.numeros) == vec![3, 17, 22, 39, 44, 60]).count();
+            assert_eq!(iguais, 1, "o mesmo jogo entrou duas vezes (semente {})", s);
+            assert_eq!(res.jogos[0].numeros, vec![3, 17, 22, 39, 44, 60], "a ordem marcada continua guardada");
+            assert!(res.avisos.iter().any(|a| a.contains("Bia") && a.contains("igual a outro")), "{:?}", res.avisos);
+            let mut vistos = BTreeSet::new();
+            for j in &res.jogos {
+                assert!(vistos.insert(chave(&j.numeros)), "jogos repetidos");
+            }
+        }
+
+        // jogo da pessoa fora de ordem que já existe em evitar_jogos (sortear outro só pra este)
+        let mut p = pedido();
+        p.pessoas = vec![Pessoa { nome: "Ana".into(), numeros: vec![60, 44, 39, 22, 17, 3], incluir_inteiro: true }];
+        p.evitar_jogos = vec![vec![3, 17, 22, 39, 44, 60]];
+        let res = ok(&p);
+        assert!(!res.jogos.iter().any(|j| chave(&j.numeros) == vec![3, 17, 22, 39, 44, 60]));
     }
 
     #[test]

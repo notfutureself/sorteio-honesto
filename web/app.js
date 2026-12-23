@@ -1006,9 +1006,15 @@
         if (!j || !bolas) continue;
         bolas.replaceChildren(...numerosNaTela(j).map((n) => h("span", { class: "bola", text: dois(n) })));
       }
-      porRecado("ordem", ordemCrescente
-        ? "Ordem crescente ligada: os números de cada jogo aparecem do menor para o maior."
-        : "Ordem crescente desligada: os números voltaram para a ordem em que foram marcados.");
+      const tudoJaCrescente = estado.jogos.length > 0 && !estado.jogos.some((j) => j.numeros.some((n, k) => k > 0 && j.numeros[k - 1] > n));
+      if (tudoJaCrescente) {
+        porRecado("ordem", "Todos os jogos deste bolão já estão em ordem crescente, então nada mudou na tela."
+          + (ordemCrescente ? " A ordem crescente está ligada." : " A ordem crescente está desligada."));
+      } else {
+        porRecado("ordem", ordemCrescente
+          ? "Ordem crescente ligada: os números de cada jogo aparecem do menor para o maior."
+          : "Ordem crescente desligada: os números voltaram para a ordem em que foram marcados.");
+      }
     });
     desenhar();
     return b;
